@@ -1259,6 +1259,50 @@ function addBloot(name, line, args)
     saveSkinnerData()
 end
 
+-- Fixed order for the loot section of 'skinner report'.
+-- Qualities are stored without parentheses, so ((Godly)) is "Godly".
+local blootReportOrder = {
+    "Polished", "Enhanced", "Burnished", "Shiny", "Vibrant",
+    "Sparkling", "Gleaming", "Shimmering", "Dazzling", "Brilliant",
+    "Radiant", "Wondrous", "Majestic", "Exalted", "Eternal",
+    "Legendary", "Epic", "Mythical", "Divine", "Fabled", "Godly"
+}
+
+local function blootOrderedPairs(t)
+    local keys, seen = {}, {}
+
+    -- Listed qualities first, in your order (only those that have been crafted)
+    for _, quality in ipairs(blootReportOrder) do
+        if t[quality] ~= nil then
+            keys[#keys + 1] = quality
+            seen[quality] = true
+        end
+    end
+
+    -- Anything not on the list (e.g. Normal) goes last, highest count first
+    local extra = {}
+    for quality in pairs(t) do
+        if not seen[quality] then
+            extra[#extra + 1] = quality
+        end
+    end
+    table.sort(extra, function(a, b)
+        if t[a] ~= t[b] then return t[a] > t[b] end
+        return a < b
+    end)
+    for _, quality in ipairs(extra) do
+        keys[#keys + 1] = quality
+    end
+
+    local i = 0
+    return function()
+        i = i + 1
+        if keys[i] then
+            return keys[i], t[keys[i]]
+        end
+    end
+end
+
 -- Report skinning data
 function reportData(name, line, wildcards)
     normalizeSkinnerData()
@@ -1305,12 +1349,7 @@ function reportData(name, line, wildcards)
 
     local tCount = 0
 
-    for k, v in spairs(
-        data.loot,
-        function(t,a,b)
-            return t[a] > t[b]
-        end
-    ) do
+    for k, v in blootOrderedPairs(data.loot) do
         local percentage = 0
 
         if data.totalskins > 0 then
