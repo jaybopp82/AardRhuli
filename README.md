@@ -24,7 +24,7 @@ Reports players level 186-200 on any given channel. Usage: shreport [channel]
 <img width="957" height="51" alt="image" src="https://github.com/user-attachments/assets/168eeb9c-4a8f-4c66-9dcb-72d53832c470" />
 
 # skinner_enhanced
-An auto-skinning plugin for the Crafter sublass. Updated from Kelaire's version. A few notable additions: random/rotating skin types, drop specific bloot types, quicker dropping, and much more.
+An auto-skinning plugin for the Crafter subclass. Updated from Kelaire's version. A few notable additions: random/rotating skin types, drop specific bloot types, quicker dropping, and much more.
 
 To update your existing plugin, simply install over the existing file. All settings and data will be saved into the new installation!
 <img width="1091" height="447" alt="image" src="https://github.com/user-attachments/assets/8a479788-5b3a-46b1-afcf-6950e51d92b7" />
