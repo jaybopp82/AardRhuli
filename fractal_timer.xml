@@ -1,0 +1,348 @@
+<?xml version="1.0" encoding="iso-8859-1"?>
+<!DOCTYPE muclient>
+<muclient>
+<plugin
+   name="Fractal_Timer"
+   author="Claude"
+   id="851abd634af2ccb051647d17"
+   language="Lua"
+   purpose="Shows the next three Fractal events in a movable miniwindow, loaded from 'touch runes'"
+   date_written="2026-12-20"
+   requires="4.31"
+   version="1.0"
+   save_state="y"
+   >
+</plugin>
+
+<!-- ============================= TRIGGERS ============================= -->
+<!-- Matches the 'touch runes' line: in approximately X days Y hours Z minutes. -->
+<triggers>
+
+  <trigger
+     name="fractal_timer_runes"
+     match="^in approximately( (?&lt;days>\d+) days)?( (?&lt;hours>\d+) hours)?( (?&lt;minutes>\d+) minutes)?\.$"
+     regexp="y"
+     enabled="y"
+     keep_evaluating="y"
+     sequence="100"
+     script="RunesTriggered"
+  ></trigger>
+
+</triggers>
+
+<!-- ============================== ALIASES =============================== -->
+<aliases>
+
+  <alias
+     match="^fractal (clear|help|show)$"
+     regexp="y"
+     enabled="y"
+     ignore_case="y"
+     sequence="100"
+     script="FractalCommand"
+  ></alias>
+
+</aliases>
+
+<!-- ============================== TIMERS ================================ -->
+<timers>
+  <!-- refresh every 30 seconds so events that have passed drop off the list -->
+  <timer name="fractal_timer_refresh" enabled="y" second="30.00" offset_second="0.00" script="display"></timer>
+</timers>
+
+<script>
+<![CDATA[
+require "aard_register_z_on_create"
+
+require "mw_theme_base"
+
+default_font_name = "Dina"
+default_font_size = "10"
+win = GetPluginID()
+default_x, default_y = 0, 300
+
+INTERVAL  = 3422 * 60   -- seconds between Fractal events
+NUM_SHOWN = 3           -- how many upcoming events to show
+
+-- Colours (same as the original trigger output)
+HEADER_COLOUR = "orange"
+DAY_COLOUR    = "gold"
+TIME_COLOUR   = "lime"
+
+HEADER_TEXT = "Next Fractal events:"
+EMPTY_LINES = { "Go 3sd and type", "touch runes to", "load data" }
+
+-- base_time = epoch time of the first event, from the last 'touch runes' (nil = no data)
+base_time = tonumber(GetVariable("base_time"))
+height = 0
+width = 0
+
+-- ----------------------------------------------------------------------
+-- time helpers
+-- ----------------------------------------------------------------------
+
+-- Returns day name and clock text, e.g. "Monday", "5:43pm"
+local function fmt_parts(t)
+   local hour = tonumber(os.date("%I", t))   -- 12-hour clock, no leading zero
+   local mins = os.date("%M", t)
+   local ampm = os.date("%p", t):lower()
+   return os.date("%A", t), hour .. ":" .. mins .. ampm
+end
+
+-- The next NUM_SHOWN events that haven't happened yet. If the saved first
+-- event is already in the past, step forward by INTERVAL until it isn't.
+local function upcoming()
+   if not base_time then return nil end
+
+   local first = base_time
+   local now = os.time()
+   if first < now then
+      first = first + math.ceil((now - first) / INTERVAL) * INTERVAL
+   end
+
+   local list = {}
+   for i = 0, NUM_SHOWN - 1 do
+      list[#list + 1] = first + i * INTERVAL
+   end
+   return list
+end
+
+-- ----------------------------------------------------------------------
+-- trigger: output of 'touch runes' (wildcards days / hours / minutes)
+-- ----------------------------------------------------------------------
+
+local function num(v)
+   if v == nil or v == "" then return 0 end
+   return tonumber(v) or 0
+end
+
+function RunesTriggered(name, line, wildcards)
+   local days    = num(wildcards.days)
+   local hours   = num(wildcards.hours)
+   local minutes = num(wildcards.minutes)
+
+   base_time = os.time() + (days * 86400) + (hours * 3600) + (minutes * 60)
+   SetVariable("base_time", tostring(base_time))
+   SaveState()
+
+   -- same notes the original trigger printed
+   ColourNote(HEADER_COLOUR, "", HEADER_TEXT)
+   for _, t in ipairs(upcoming()) do
+      local day, clock = fmt_parts(t)
+      ColourNote(DAY_COLOUR, "", "  " .. day .. " ", TIME_COLOUR, "", clock)
+   end
+
+   -- window is cleared and redrawn with the new data
+   if not aard_req_novisuals_mode then
+      get_metrics()
+      display()
+   end
+end
+
+function FractalCommand(name, line, wildcards)
+   local what = wildcards[1]:lower()
+   if what == "clear" then
+      base_time = nil
+      SetVariable("base_time", "")
+      SaveState()
+      display()
+      Note("[Fractal Timer] Data cleared.")
+   elseif what == "show" then
+      local list = upcoming()
+      if not list then
+         Note("[Fractal Timer] No data. Go 3sd and type touch runes to load data.")
+         return
+      end
+      ColourNote(HEADER_COLOUR, "", HEADER_TEXT)
+      for _, t in ipairs(list) do
+         local day, clock = fmt_parts(t)
+         ColourNote(DAY_COLOUR, "", "  " .. day .. " ", TIME_COLOUR, "", clock)
+      end
+   else
+      Note("")
+      Note("Fractal Timer Help")
+      Note("")
+      Note("Go 3sd and type 'touch runes'. The next " .. NUM_SHOWN .. " Fractal events are shown")
+      Note("in a miniwindow and the data is remembered between sessions.")
+      Note("")
+      Note("fractal show  :  Print the next events in the main window.")
+      Note("fractal clear :  Forget the loaded data.")
+      Note("fractal help  :  Show this help.")
+      Note("Right-click the window for font and ordering options.")
+      Note("")
+   end
+end
+
+-- ----------------------------------------------------------------------
+-- window metrics / drawing
+-- ----------------------------------------------------------------------
+
+function get_metrics()
+   font_height = WindowFontInfo(win, "font", 1)
+   row_h = font_height + 4
+   pad = Theme.TITLE_PADDING
+
+   local w = WindowTextWidth(win, "bold", HEADER_TEXT)
+   for _, s in ipairs(EMPTY_LINES) do
+      w = math.max(w, WindowTextWidth(win, "font", s))
+   end
+   -- widest possible event line, e.g. "  Wednesday 10:59am"
+   w = math.max(w, WindowTextWidth(win, "font", "  Wednesday 10:59am"))
+
+   width = w + (2 * pad) + 8
+   return width
+end
+
+local function window_height(nrows)
+   -- header row + data rows
+   return (2 * pad) + 4 + row_h * (1 + nrows)
+end
+
+function display()
+   if not WindowInfo(win, 1) then return end   -- window doesn't exist
+
+   local list = upcoming()
+   local nrows = list and #list or #EMPTY_LINES
+
+   local wanted_h = window_height(nrows)
+   if wanted_h ~= height then
+      height = wanted_h
+      WindowResize(win, width, height, Theme.SECONDARY_BODY)
+   end
+
+   WindowRectOp(win, 2, 0, 0, 0, 0, Theme.PRIMARY_BODY)   -- blank
+
+   local x0 = 4 + pad
+   local y  = 2 + pad
+   local hcol = ColourNameToRGB(HEADER_COLOUR)
+
+   WindowText(win, "bold", HEADER_TEXT, x0, y, 0, 0, hcol)
+   WindowLine(win, x0 - 2, y + row_h - 1, width - pad - 2, y + row_h - 1, hcol, 0, 1)
+   y = y + row_h
+
+   if not list then
+      for _, s in ipairs(EMPTY_LINES) do
+         WindowText(win, "font", s, x0, y, 0, 0, Theme.BODY_TEXT)
+         y = y + row_h
+      end
+   else
+      local dcol = ColourNameToRGB(DAY_COLOUR)
+      local tcol = ColourNameToRGB(TIME_COLOUR)
+      for _, t in ipairs(list) do
+         local day, clock = fmt_parts(t)
+         local lead = "  " .. day .. " "
+         WindowText(win, "font", lead, x0, y, 0, 0, dcol)
+         WindowText(win, "font", clock, x0 + WindowTextWidth(win, "font", lead), y, 0, 0, tcol)
+         y = y + row_h
+      end
+   end
+
+   Theme.DrawBorder(win)
+   CallPlugin("abc1a0944ae4af7586ce88dc", "BufferedRepaint")
+end
+
+-- ----------------------------------------------------------------------
+-- window setup (same look/feel as the Autosac Watch window)
+-- ----------------------------------------------------------------------
+
+function init()
+   if aard_req_novisuals_mode then
+      WindowShow(win, false)
+      WindowDelete(win)
+      return
+   end
+
+   font_name = GetVariable("font_name") or default_font_name
+   font_size = tonumber(GetVariable("font_size")) or default_font_size
+
+   windowinfo = movewindow.install(win, miniwin.pos_top_right, miniwin.create_absolute_location, false, nil, {mouseup=MouseUp},{x=default_x, y=default_y})
+   WindowCreate(win, windowinfo.window_left, windowinfo.window_top, 0, 0, windowinfo.window_mode, windowinfo.window_flags, Theme.SECONDARY_BODY)
+   WindowFont(win, "font", font_name, font_size, false, false, false, false, 0)
+   WindowFont(win, "bold", font_name, font_size, true, false, false, false, 0)
+
+   get_metrics()
+   height = window_height(NUM_SHOWN)
+   WindowResize(win, width, height, Theme.SECONDARY_BODY)
+   movewindow.add_drag_handler(win, 0, 0, 0, 0)
+   WindowShow(win)
+
+   -- keep it above the other miniwindows
+   CallPlugin("462b665ecb569efbf261422f", "boostMe", win)
+
+   display()
+end
+
+function MouseUp(flags, hotspot_id, win)
+   if bit.band(flags, miniwin.hotspot_got_rh_mouse) ~= 0 then
+      right_click_menu()
+   end
+end
+
+function right_click_menu()
+   local menustring = "Change Font|-|Clear Data|-|Bring to Front|Send to Back"
+   local result = WindowMenu(
+      win,
+      WindowInfo(win, 14),   -- x position
+      WindowInfo(win, 15),   -- y position
+      menustring
+   )
+
+   if result and result ~= "" then
+      if result == "Change Font" then
+         local wanted_font = utils.fontpicker(font_name, font_size)
+         if wanted_font then
+            font_name = wanted_font.name
+            font_size = wanted_font.size
+         end
+      elseif result == "Clear Data" then
+         base_time = nil
+         SetVariable("base_time", "")
+      elseif result == "Bring to Front" then
+         CallPlugin("462b665ecb569efbf261422f", "boostMe", win)
+      elseif result == "Send to Back" then
+         CallPlugin("462b665ecb569efbf261422f", "dropMe", win)
+      end
+      SaveState()
+      init()
+   end
+end
+
+function OnPluginListChanged()
+   dofile "lua/aard_requirements.lua"
+end
+
+function OnPluginSaveState()
+   SetVariable("font_name", font_name or default_font_name)
+   SetVariable("font_size", font_size or default_font_size)
+   SetVariable("base_time", base_time and tostring(base_time) or "")
+   if WindowInfo(win, 1) then
+      movewindow.save_state(win)
+   end
+end
+
+function OnPluginInstall()
+   OnPluginEnable()
+end
+
+function OnPluginEnable()
+   init()
+end
+
+function OnPluginClose()
+   SaveState()
+   WindowDelete(win)
+end
+
+function OnPluginDisable()
+   OnPluginClose()
+end
+
+function OnPluginBroadcast(msg, id, name, text)
+   if (id == "462b665ecb569efbf261422f" and msg == 996 and text == "re-register z") then
+      CallPlugin("462b665ecb569efbf261422f", "registerMiniwindow", win)
+   end
+end
+
+]]>
+</script>
+</muclient>
