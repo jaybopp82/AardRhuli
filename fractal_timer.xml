@@ -3,7 +3,7 @@
 <muclient>
 <plugin
    name="Fractal_Timer"
-   author="Claude"
+   author="Rhuli"
    id="851abd634af2ccb051647d17"
    language="Lua"
    purpose="Shows the next three Fractal events in a movable miniwindow, loaded from 'touch runes'"
@@ -34,7 +34,7 @@
 <aliases>
 
   <alias
-     match="^fractal (clear|help|show)$"
+     match="^fractal (clear|help|show|status|test|reset)$"
      regexp="y"
      enabled="y"
      ignore_case="y"
@@ -46,8 +46,8 @@
 
 <!-- ============================== TIMERS ================================ -->
 <timers>
-  <!-- refresh every 30 seconds so events that have passed drop off the list -->
-  <timer name="fractal_timer_refresh" enabled="y" second="30.00" offset_second="0.00" script="display"></timer>
+  <!-- refresh every 30 seconds so events get struck through once they pass -->
+  <timer name="fractal_timer_refresh" enabled="y" second="30.00" offset_second="0.00" script="OnTimer"></timer>
 </timers>
 
 <script>
@@ -64,6 +64,16 @@ default_x, default_y = 0, 300
 INTERVAL  = 3422 * 60   -- seconds between Fractal events
 NUM_SHOWN = 3           -- how many upcoming events to show
 
+-- Reminder stages: each is echoed once per event, when the event gets this close.
+-- (secs = seconds before the event; the last stage, secs = 0, is "happening now")
+ALERT_STAGES = {
+   { secs = 4 * 3600, label = "in 4 HOURS",   colour = "@x214" },
+   { secs = 1 * 3600, label = "in 1 HOUR",    colour = "@Y"    },
+   { secs = 5 * 60,   label = "in 5 MINUTES", colour = "@R"    },
+   { secs = 0,        label = "NOW" },
+}
+NOW_WINDOW = 10 * 60    -- still announce "NOW" up to this many seconds after the event
+
 -- Colours (same as the original trigger output)
 HEADER_COLOUR = "orange"
 DAY_COLOUR    = "gold"
@@ -71,6 +81,13 @@ TIME_COLOUR   = "lime"
 
 HEADER_TEXT = "Next Fractal events:"
 EMPTY_LINES = { "Go 3sd and type", "touch runes to", "load data" }
+EXPIRED_LINES = { "All events passed.", "touch runes to", "reload data" }
+COUNTDOWN_COLOUR = "silver"   -- colour of the 'in 4h 12m' countdown
+NEXT_MARKER_COLOUR = "orange" -- colour of the > marker on the next event
+
+-- Framed note printed in the main window
+NOTE_INDENT = 5               -- spaces to indent the frame
+FRAME_COLOUR = "orange"       -- colour of the frame characters
 
 -- base_time = epoch time of the first event, from the last 'touch runes' (nil = no data)
 base_time = tonumber(GetVariable("base_time"))
@@ -89,22 +106,113 @@ local function fmt_parts(t)
    return os.date("%A", t), hour .. ":" .. mins .. ampm
 end
 
--- The next NUM_SHOWN events that haven't happened yet. If the saved first
--- event is already in the past, step forward by INTERVAL until it isn't.
+-- "in 2d 3h 12m" / "in 4h 12m" / "in 42m"
+local function fmt_countdown(secs)
+   local mins = math.floor(secs / 60)
+   local d = math.floor(mins / 1440)
+   local h = math.floor((mins % 1440) / 60)
+   local m = mins % 60
+   if d > 0 then return string.format("in %dd %dh %dm", d, h, m) end
+   if h > 0 then return string.format("in %dh %dm", h, m) end
+   return string.format("in %dm", m)
+end
+
+-- The NUM_SHOWN events starting from the first one loaded by 'touch runes'.
+-- Events that have already passed stay in the window, drawn struck through.
 local function upcoming()
    if not base_time then return nil end
 
-   local first = base_time
-   local now = os.time()
-   if first < now then
-      first = first + math.ceil((now - first) / INTERVAL) * INTERVAL
-   end
-
    local list = {}
    for i = 0, NUM_SHOWN - 1 do
-      list[#list + 1] = first + i * INTERVAL
+      list[#list + 1] = base_time + i * INTERVAL
    end
    return list
+end
+
+-- ----------------------------------------------------------------------
+-- "event is soon" echo to the MUD (once per event)
+-- ----------------------------------------------------------------------
+
+-- Echo reminder on/off (right-click menu), saved between sessions. On unless switched off.
+alert_on = (GetVariable("alert_enabled") ~= "0")
+
+-- Events already alerted, saved between sessions: { t = event time, stage = highest
+-- stage already echoed (0 = none) }
+alerted = {}
+for t, st in string.gmatch(GetVariable("alerted_stages") or "", "(%d+):(%d+)") do
+   alerted[#alerted + 1] = { t = tonumber(t), stage = tonumber(st) }
+end
+
+-- 'touch runes' gives a slightly different estimate each time, so treat
+-- anything within 2 hours of a recorded time as the same event (events are
+-- almost 57 hours apart, so this can't confuse two different events).
+local function get_entry(t)
+   for _, e in ipairs(alerted) do
+      if math.abs(e.t - t) < 2 * 3600 then return e end
+   end
+   return nil
+end
+
+-- Which stage applies for an event that is `left` seconds away? (nil = none yet,
+-- or the event is long past). If several stages have been passed, the closest
+-- one wins, so a late 'touch runes' doesn't echo every missed stage.
+local function stage_for(left)
+   if left <= 0 then
+      if left > -NOW_WINDOW then return #ALERT_STAGES end
+      return nil
+   end
+   local idx
+   for i, st in ipairs(ALERT_STAGES) do
+      if st.secs > 0 and left <= st.secs then idx = i end
+   end
+   return idx
+end
+
+-- Echoes the reminder to the MUD (Aardwolf colour codes) so it appears in the
+-- main output window like any other game text.
+function echo_reminder(t, stage, left)
+   local day, clock = fmt_parts(t)
+   if stage == #ALERT_STAGES then
+      SendNoEcho("echo @R>>>>> @YFRACTAL EVENT HAPPENING NOW@R! @W(@Y" .. day ..
+                 " @G" .. clock .. "@W) @R<<<<<@w")
+   else
+      local c = ALERT_STAGES[stage].colour
+      SendNoEcho("echo " .. c .. "--> @WFRACTAL EVENT " .. ALERT_STAGES[stage].label ..
+                 c .. "! @Y" .. day .. " @G" .. clock .. " @W(@C" ..
+                 fmt_countdown(math.max(0, left)) .. "@W) " .. c .. "<--@w")
+   end
+end
+
+function CheckAlerts()
+   if not alert_on then return end
+   local list = upcoming()
+   if not list then return end
+
+   local now = os.time()
+   for _, t in ipairs(list) do
+      local left = t - now
+      local stage = stage_for(left)
+      if stage then
+         local e = get_entry(t)
+         if not e then
+            e = { t = t, stage = 0 }
+            alerted[#alerted + 1] = e
+         end
+         if stage > e.stage then
+            -- remember it first, so it can never be echoed twice
+            e.stage = stage
+            SaveState()
+
+            echo_reminder(t, stage, left)
+            return   -- one reminder per check
+         end
+      end
+   end
+end
+
+function OnTimer(name)
+   CheckAlerts()
+   display()
 end
 
 -- ----------------------------------------------------------------------
@@ -116,6 +224,46 @@ local function num(v)
    return tonumber(v) or 0
 end
 
+-- Prints a blank line, then the events inside a frame, indented NOTE_INDENT spaces:
+--
+--      +----------------------+
+--      | Next Fractal events: |
+--      |   Tuesday 12:18am    |
+--      +----------------------+
+local function print_framed(list)
+   -- each row is { plain text, colour, [second text, second colour] }
+   local rows = { { HEADER_TEXT, HEADER_COLOUR } }
+   for _, t in ipairs(list) do
+      local day, clock = fmt_parts(t)
+      rows[#rows + 1] = { "  " .. day .. " ", DAY_COLOUR, clock, TIME_COLOUR }
+   end
+
+   local inner = 0
+   for _, r in ipairs(rows) do
+      inner = math.max(inner, #r[1] + #(r[3] or ""))
+   end
+
+   local indent = string.rep(" ", NOTE_INDENT)
+   local edge = indent .. "+" .. string.rep("-", inner + 2) .. "+"
+
+   Note("")
+   ColourNote(FRAME_COLOUR, "", edge)
+   for _, r in ipairs(rows) do
+      local pad = string.rep(" ", inner - #r[1] - #(r[3] or ""))
+      if r[3] then
+         ColourNote(FRAME_COLOUR, "", indent .. "| ",
+                    r[2], "", r[1],
+                    r[4], "", r[3] .. pad,
+                    FRAME_COLOUR, "", " |")
+      else
+         ColourNote(FRAME_COLOUR, "", indent .. "| ",
+                    r[2], "", r[1] .. pad,
+                    FRAME_COLOUR, "", " |")
+      end
+   end
+   ColourNote(FRAME_COLOUR, "", edge)
+end
+
 function RunesTriggered(name, line, wildcards)
    local days    = num(wildcards.days)
    local hours   = num(wildcards.hours)
@@ -125,18 +273,16 @@ function RunesTriggered(name, line, wildcards)
    SetVariable("base_time", tostring(base_time))
    SaveState()
 
-   -- same notes the original trigger printed
-   ColourNote(HEADER_COLOUR, "", HEADER_TEXT)
-   for _, t in ipairs(upcoming()) do
-      local day, clock = fmt_parts(t)
-      ColourNote(DAY_COLOUR, "", "  " .. day .. " ", TIME_COLOUR, "", clock)
-   end
+   -- framed note in the main window
+   print_framed(upcoming())
 
    -- window is cleared and redrawn with the new data
    if not aard_req_novisuals_mode then
       get_metrics()
       display()
    end
+
+   CheckAlerts()
 end
 
 function FractalCommand(name, line, wildcards)
@@ -147,17 +293,43 @@ function FractalCommand(name, line, wildcards)
       SaveState()
       display()
       Note("[Fractal Timer] Data cleared.")
+   elseif what == "reset" then
+      alerted = {}
+      SetVariable("alerted_stages", "")
+      SaveState()
+      Note("[Fractal Timer] Alert history cleared. Reminders for events that are " ..
+           "close will be echoed again.")
+      CheckAlerts()
+   elseif what == "test" then
+      -- one sample of every reminder stage, using the first loaded event
+      local t = (upcoming() or {})[1] or (os.time() + 5 * 3600)
+      for i, st in ipairs(ALERT_STAGES) do
+         echo_reminder(t, i, st.secs)
+      end
+   elseif what == "status" then
+      Note("[Fractal Timer] Echo reminder: " .. (alert_on and "ON" or "OFF") ..
+           "   (4 hrs, 1 hr, 5 min, NOW)")
+      local list = upcoming()
+      if not list then
+         Note("[Fractal Timer] No data loaded.")
+      else
+         local now = os.time()
+         for i, t in ipairs(list) do
+            local day, clock = fmt_parts(t)
+            local left = (t - now) / 3600
+            local e = get_entry(t)
+            local done = (e and e.stage > 0) and ALERT_STAGES[e.stage].label or "none"
+            Note(string.format("  Event %d: %s %s  (%.1f hours %s)  last reminder: %s", i, day, clock,
+               math.abs(left), left >= 0 and "away" or "ago", done))
+         end
+      end
    elseif what == "show" then
       local list = upcoming()
       if not list then
          Note("[Fractal Timer] No data. Go 3sd and type touch runes to load data.")
          return
       end
-      ColourNote(HEADER_COLOUR, "", HEADER_TEXT)
-      for _, t in ipairs(list) do
-         local day, clock = fmt_parts(t)
-         ColourNote(DAY_COLOUR, "", "  " .. day .. " ", TIME_COLOUR, "", clock)
-      end
+      print_framed(list)
    else
       Note("")
       Note("Fractal Timer Help")
@@ -166,6 +338,9 @@ function FractalCommand(name, line, wildcards)
       Note("in a miniwindow and the data is remembered between sessions.")
       Note("")
       Note("fractal show  :  Print the next events in the main window.")
+      Note("fractal status:  Show echo reminder on/off and which events were already alerted.")
+      Note("fractal test  :  Echo a sample reminder to the MUD.")
+      Note("fractal reset :  Forget which reminders were echoed, so they can echo again.")
       Note("fractal clear :  Forget the loaded data.")
       Note("fractal help  :  Show this help.")
       Note("Right-click the window for font and ordering options.")
@@ -180,31 +355,47 @@ end
 function get_metrics()
    font_height = WindowFontInfo(win, "font", 1)
    row_h = font_height + 4
+   cd_h = WindowFontInfo(win, "small", 1) + 2   -- countdown row (smaller text)
    pad = Theme.TITLE_PADDING
 
    local w = WindowTextWidth(win, "bold", HEADER_TEXT)
    for _, s in ipairs(EMPTY_LINES) do
       w = math.max(w, WindowTextWidth(win, "font", s))
    end
-   -- widest possible event line, e.g. "  Wednesday 10:59am"
-   w = math.max(w, WindowTextWidth(win, "font", "  Wednesday 10:59am"))
+   for _, s in ipairs(EXPIRED_LINES) do
+      w = math.max(w, WindowTextWidth(win, "font", s))
+   end
+   -- widest possible event line, e.g. "> Wednesday 10:59am"
+   w = math.max(w, WindowTextWidth(win, "font", "> Wednesday 10:59am"))
 
    width = w + (2 * pad) + 8
    return width
 end
 
-local function window_height(nrows)
-   -- header row + data rows
-   return (2 * pad) + 4 + row_h * (1 + nrows)
+local function window_height(nrows, extra)
+   -- header row + data rows (+ the small countdown row when shown)
+   return (2 * pad) + 4 + row_h * (1 + nrows) + (extra or 0)
 end
 
 function display()
    if not WindowInfo(win, 1) then return end   -- window doesn't exist
 
    local list = upcoming()
-   local nrows = list and #list or #EMPTY_LINES
+   local now = os.time()
 
-   local wanted_h = window_height(nrows)
+   -- first event that hasn't happened yet (nil if all have passed)
+   local next_i
+   if list then
+      for i, t in ipairs(list) do
+         if t >= now then next_i = i break end
+      end
+   end
+   local expired = list and not next_i
+
+   local nrows = (list and not expired) and #list or #EMPTY_LINES
+   local extra = next_i and cd_h or 0
+
+   local wanted_h = window_height(nrows, extra)
    if wanted_h ~= height then
       height = wanted_h
       WindowResize(win, width, height, Theme.SECONDARY_BODY)
@@ -220,20 +411,38 @@ function display()
    WindowLine(win, x0 - 2, y + row_h - 1, width - pad - 2, y + row_h - 1, hcol, 0, 1)
    y = y + row_h
 
-   if not list then
-      for _, s in ipairs(EMPTY_LINES) do
+   if not list or expired then
+      for _, s in ipairs(expired and EXPIRED_LINES or EMPTY_LINES) do
          WindowText(win, "font", s, x0, y, 0, 0, Theme.BODY_TEXT)
          y = y + row_h
       end
    else
       local dcol = ColourNameToRGB(DAY_COLOUR)
       local tcol = ColourNameToRGB(TIME_COLOUR)
-      for _, t in ipairs(list) do
+      local mcol = ColourNameToRGB(NEXT_MARKER_COLOUR)
+      local ccol = ColourNameToRGB(COUNTDOWN_COLOUR)
+      local space_w = WindowTextWidth(win, "font", "  ")
+
+      for i, t in ipairs(list) do
          local day, clock = fmt_parts(t)
-         local lead = "  " .. day .. " "
-         WindowText(win, "font", lead, x0, y, 0, 0, dcol)
-         WindowText(win, "font", clock, x0 + WindowTextWidth(win, "font", lead), y, 0, 0, tcol)
+         local past = (t < now)
+         local f = past and "strike" or "font"   -- strike through past events
+         local lead = day .. " "
+
+         if i == next_i then
+            WindowText(win, "bold", ">", x0, y, 0, 0, mcol)   -- marks the next event
+         end
+         WindowText(win, f, lead, x0 + space_w, y, 0, 0, dcol)
+         WindowText(win, f, clock, x0 + space_w + WindowTextWidth(win, "font", lead), y, 0, 0, tcol)
          y = y + row_h
+
+         -- countdown directly below the next event, centred in the window
+         if i == next_i then
+            local cd = fmt_countdown(t - now)
+            local cw = WindowTextWidth(win, "small", cd)
+            WindowText(win, "small", cd, math.floor((width - cw) / 2), y - 3, 0, 0, ccol)
+            y = y + cd_h
+         end
       end
    end
 
@@ -259,6 +468,8 @@ function init()
    WindowCreate(win, windowinfo.window_left, windowinfo.window_top, 0, 0, windowinfo.window_mode, windowinfo.window_flags, Theme.SECONDARY_BODY)
    WindowFont(win, "font", font_name, font_size, false, false, false, false, 0)
    WindowFont(win, "bold", font_name, font_size, true, false, false, false, 0)
+   WindowFont(win, "strike", font_name, font_size, false, false, false, true, 0)   -- past events
+   WindowFont(win, "small", font_name, math.max(6, (tonumber(font_size) or 10) - 2), false, true, false, false, 0)   -- countdown
 
    get_metrics()
    height = window_height(NUM_SHOWN)
@@ -279,7 +490,8 @@ function MouseUp(flags, hotspot_id, win)
 end
 
 function right_click_menu()
-   local menustring = "Change Font|-|Clear Data|-|Bring to Front|Send to Back"
+   local menustring = "Change Font|-|" ..
+      (alert_on and "Echo Reminder ON" or "Echo Reminder OFF") .. "|-|Clear Data|-|Bring to Front|Send to Back"
    local result = WindowMenu(
       win,
       WindowInfo(win, 14),   -- x position
@@ -294,6 +506,9 @@ function right_click_menu()
             font_name = wanted_font.name
             font_size = wanted_font.size
          end
+      elseif result:find("^Echo Reminder") then
+         alert_on = not alert_on
+         Note("[Fractal Timer] Echo reminder " .. (alert_on and "ON" or "OFF") .. ".")
       elseif result == "Clear Data" then
          base_time = nil
          SetVariable("base_time", "")
@@ -315,6 +530,18 @@ function OnPluginSaveState()
    SetVariable("font_name", font_name or default_font_name)
    SetVariable("font_size", font_size or default_font_size)
    SetVariable("base_time", base_time and tostring(base_time) or "")
+   SetVariable("alert_enabled", alert_on and "1" or "0")
+
+   -- keep only recent alerted events (older than a week are irrelevant)
+   local keep, parts, cutoff = {}, {}, os.time() - 7 * 86400
+   for _, e in ipairs(alerted or {}) do
+      if e.t > cutoff then
+         keep[#keep + 1] = e
+         parts[#parts + 1] = e.t .. ":" .. e.stage
+      end
+   end
+   alerted = keep
+   SetVariable("alerted_stages", table.concat(parts, ","))
    if WindowInfo(win, 1) then
       movewindow.save_state(win)
    end
