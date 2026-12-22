@@ -1,6 +1,8 @@
 # AardRhuli
 Aardwolf plugins by Rhuli
 
+Bug report and suggestions form: https://docs.google.com/forms/d/e/1FAIpQLScKGKAVXVYs2gHbos6fusw_efeLjjQzVEpuGsQ8gdPtXCnp3w/viewform?usp=dialog
+
 # Installation instructions:
 1) Click on one of the plugin XML files to view the source code.
 2) Click the "Raw" button on the top right of the window.
