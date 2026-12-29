@@ -98,8 +98,14 @@ width = 0
 -- time helpers
 -- ----------------------------------------------------------------------
 
--- Returns day name and clock text, e.g. "Monday", "5:43pm"
+-- 24-Hour Mode (right-click menu), saved between sessions. Off unless switched on.
+clock24 = (GetVariable("clock_24h") == "1")
+
+-- Returns day name and clock text, e.g. "Monday", "5:43pm" (or "17:43" in 24-Hour Mode)
 local function fmt_parts(t)
+   if clock24 then
+      return os.date("%A", t), os.date("%H:%M", t)
+   end
    local hour = tonumber(os.date("%I", t))   -- 12-hour clock, no leading zero
    local mins = os.date("%M", t)
    local ampm = os.date("%p", t):lower()
@@ -491,7 +497,9 @@ end
 
 function right_click_menu()
    local menustring = "Change Font|-|" ..
-      (alert_on and "Echo Reminder ON" or "Echo Reminder OFF") .. "|-|Clear Data|-|Bring to Front|Send to Back"
+      (alert_on and "Echo Reminder ON" or "Echo Reminder OFF") .. "|" ..
+      (clock24 and "24-Hour Mode ON" or "24-Hour Mode OFF") ..
+      "|-|Clear Data|-|Bring to Front|Send to Back"
    local result = WindowMenu(
       win,
       WindowInfo(win, 14),   -- x position
@@ -509,6 +517,9 @@ function right_click_menu()
       elseif result:find("^Echo Reminder") then
          alert_on = not alert_on
          Note("[Fractal Timer] Echo reminder " .. (alert_on and "ON" or "OFF") .. ".")
+      elseif result:find("24%-Hour Mode") then
+         clock24 = not clock24
+         Note("[Fractal Timer] 24-Hour Mode " .. (clock24 and "ON" or "OFF") .. ".")
       elseif result == "Clear Data" then
          base_time = nil
          SetVariable("base_time", "")
@@ -531,6 +542,7 @@ function OnPluginSaveState()
    SetVariable("font_size", font_size or default_font_size)
    SetVariable("base_time", base_time and tostring(base_time) or "")
    SetVariable("alert_enabled", alert_on and "1" or "0")
+   SetVariable("clock_24h", clock24 and "1" or "0")
 
    -- keep only recent alerted events (older than a week are irrelevant)
    local keep, parts, cutoff = {}, {}, os.time() - 7 * 86400
