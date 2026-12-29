@@ -100,14 +100,14 @@ width = 0
 -- time helpers
 -- ----------------------------------------------------------------------
 
--- 24-Hour Mode (right-click menu), saved between sessions. Off unless switched on.
+-- 24-Hour Times (right-click menu), saved between sessions. Off unless switched on.
 clock24 = (GetVariable("clock_24h") == "1")
 
 -- Date order (right-click menu), saved between sessions. MM/DD unless switched to DD/MM.
 date_dmy = (GetVariable("date_format") == "DMY")
 
 -- Returns weekday, date and clock text separately, e.g. "Monday", "12/31", "5:43pm"
--- (or "17:43" in 24-Hour Mode). The date is month/day with no leading zeros.
+-- (or "17:43" with 24-Hour Times on). The date is month/day with no leading zeros.
 local function fmt_split(t)
    local weekday = os.date("%A", t)
    local month, day = tonumber(os.date("%m", t)), tonumber(os.date("%d", t))
@@ -154,7 +154,7 @@ end
 -- "event is soon" echo to the MUD (once per event)
 -- ----------------------------------------------------------------------
 
--- Echo reminder on/off (right-click menu), saved between sessions. On unless switched off.
+-- Event reminder on/off (right-click menu), saved between sessions. On unless switched off.
 alert_on = (GetVariable("alert_enabled") ~= "0")
 
 -- Events already alerted, saved between sessions: { t = event time, stage = highest
@@ -369,7 +369,7 @@ function FractalCommand(name, line, wildcards)
       Note("fractal reset :  Forget which reminders were echoed, so they can echo again.")
       Note("fractal clear :  Forget the loaded data.")
       Note("fractal help  :  Show this help.")
-      Note("Right-click the window for font, Echo Reminder, 24-Hour Mode, Date Format, clear data and ordering options.")
+      Note("Right-click the window for font, Event Reminder, 24-Hour Times, Date Format, clear data and ordering options.")
       Note("")
    end
 end
@@ -524,11 +524,17 @@ function MouseUp(flags, hotspot_id, win)
 end
 
 function right_click_menu()
-   local menustring = "Change Font|-|" ..
-      (alert_on and "Echo Reminder ON" or "Echo Reminder OFF") .. "|" ..
-      (clock24 and "24-Hour Mode ON" or "24-Hour Mode OFF") .. "|" ..
-      (date_dmy and "Date Format is DD/MM" or "Date Format is MM/DD") ..
-      "|-|Clear Data|-|Bring to Front|Send to Back"
+   -- The label and its value are separated by a tab: Windows menus line the text
+   -- after a tab up in its own column, which keeps the ON/OFF values neatly aligned.
+   local TAB = "\t"
+   local HEADER = "Toggles, click to change"
+   local menustring =
+      "Change Font|-|" ..
+      "^" .. HEADER .. "|" ..                      -- "^" = greyed out, not clickable
+      "Event Reminder:" .. TAB .. (alert_on and "ON" or "OFF") .. "|" ..
+      "24-Hour Times:"  .. TAB .. (clock24 and "ON" or "OFF") .. "|" ..
+      "Date Format:"    .. TAB .. (date_dmy and "DD/MM" or "MM/DD") .. "|" ..
+      "-|Clear Data|-|Bring to Front|Send to Back"
    local result = WindowMenu(
       win,
       WindowInfo(win, 14),   -- x position
@@ -537,19 +543,22 @@ function right_click_menu()
    )
 
    if result and result ~= "" then
+      -- the heading does nothing, whatever the client returns for it
+      if result:find("Toggles, click to change", 1, true) then return end
+
       if result == "Change Font" then
          local wanted_font = utils.fontpicker(font_name, font_size)
          if wanted_font then
             font_name = wanted_font.name
             font_size = wanted_font.size
          end
-      elseif result:find("^Echo Reminder") then
+      elseif result:find("^Event Reminder") then
          alert_on = not alert_on
-         Note("[Fractal Timer] Echo reminder " .. (alert_on and "ON" or "OFF") .. ".")
-      elseif result:find("24%-Hour Mode") then
+         Note("[Fractal Timer] Event reminder " .. (alert_on and "ON" or "OFF") .. ".")
+      elseif result:find("^24%-Hour Times") then
          clock24 = not clock24
-         Note("[Fractal Timer] 24-Hour Mode " .. (clock24 and "ON" or "OFF") .. ".")
-      elseif result:find("^Date Format is") then
+         Note("[Fractal Timer] 24-Hour Times " .. (clock24 and "ON" or "OFF") .. ".")
+      elseif result:find("^Date Format") then
          date_dmy = not date_dmy
          Note("[Fractal Timer] Date format is now " .. (date_dmy and "DD/MM" or "MM/DD") .. ".")
       elseif result == "Clear Data" then
@@ -605,7 +614,7 @@ function ShowMenuHint()
    ColourNote("orange", "", "[Fractal Timer] ",
               "gold", "", "Tip: ",
               "lime", "", "right-click the Fractal window",
-              "silver", "", " for font, Echo Reminder ON/OFF, 24-Hour Mode, Date Format, clear data and more.")
+              "silver", "", " for font, Event Reminder, 24-Hour Times, Date Format, clear data and more.")
    ColourNote("orange", "", "[Fractal Timer] ",
               "silver", "", "Go 3sd and type ",
               "deepskyblue", "", "touch runes",
