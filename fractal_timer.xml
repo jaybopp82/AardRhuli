@@ -81,8 +81,24 @@ TIME_COLOUR   = "lime"
 DATE_COLOUR   = "silver"   -- the 12/31 part: normal (not bright) white
 
 HEADER_TEXT = "Next Fractal events:"
-EMPTY_LINES = { "Go 3sd and type", "touch runes to", "load data" }
-EXPIRED_LINES = { "All events passed.", "touch runes to", "reload data" }
+
+-- What the window says when it has no data, or when every event has passed.
+-- Each line is a list of { text, colour, font } pieces, drawn centred; an empty
+-- line {} is a gap. "normalwhite" is your own normal white from MUSHclient's colours.
+MSG_EMPTY = {
+   { { "No event data yet", "gold", "bold" } },
+   {},
+   { { "Go ", "normalwhite" }, { "3sd", "deepskyblue" }, { " and type", "normalwhite" } },
+   { { "touch runes", "lime", "bold" } },
+   { { "to load the times", "normalwhite" } },
+}
+MSG_EXPIRED = {
+   { { "All events have passed", "gold", "bold" } },
+   {},
+   { { "Type", "normalwhite" } },
+   { { "touch runes", "lime", "bold" } },
+   { { "to reload the times", "normalwhite" } },
+}
 COUNTDOWN_COLOUR = "deepskyblue"  -- colour of the 'in 4h 12m' countdown
 COUNTDOWN_SOON   = "tomato"       -- countdown colour in the last hour
 NEXT_MARKER_COLOUR = "orange" -- colour of the > marker on the next event
@@ -378,6 +394,36 @@ end
 -- window metrics / drawing
 -- ----------------------------------------------------------------------
 
+-- total pixel width of one message line (a list of { text, colour, font } pieces)
+function line_width(line)
+   local w = 0
+   for _, piece in ipairs(line) do
+      w = w + WindowTextWidth(win, piece[3] or "font", piece[1])
+   end
+   return w
+end
+
+local function resolve_colour(name)
+   if name == "normalwhite" then return GetNormalColour(8) end
+   return ColourNameToRGB(name)
+end
+
+-- Draws a short message centred in the body of the window, below the header.
+local function draw_message(msg, top)
+   local body_h = NUM_SHOWN * row_h + cd_h          -- same body height as the event list
+   local block_h = #msg * row_h
+   local y = top + math.max(0, math.floor((body_h - block_h) / 2))
+   for _, line in ipairs(msg) do
+      local x = math.floor((width - line_width(line)) / 2)
+      for _, piece in ipairs(line) do
+         local f = piece[3] or "font"
+         WindowText(win, f, piece[1], x, y, 0, 0, resolve_colour(piece[2]))
+         x = x + WindowTextWidth(win, f, piece[1])
+      end
+      y = y + row_h
+   end
+end
+
 function get_metrics()
    font_height = WindowFontInfo(win, "font", 1)
    row_h = font_height + 4
@@ -385,11 +431,10 @@ function get_metrics()
    pad = Theme.TITLE_PADDING
 
    local w = WindowTextWidth(win, "bold", HEADER_TEXT)
-   for _, s in ipairs(EMPTY_LINES) do
-      w = math.max(w, WindowTextWidth(win, "font", s))
-   end
-   for _, s in ipairs(EXPIRED_LINES) do
-      w = math.max(w, WindowTextWidth(win, "font", s))
+   for _, msg in ipairs({ MSG_EMPTY, MSG_EXPIRED }) do
+      for _, line in ipairs(msg) do
+         w = math.max(w, line_width(line))
+      end
    end
    -- widest possible event line, e.g. "> Wednesday 12/31 10:59am"
    w = math.max(w, WindowTextWidth(win, "font", "> Wednesday 12/31 10:59am"))
@@ -418,10 +463,9 @@ function display()
    end
    local expired = list and not next_i
 
-   local nrows = (list and not expired) and #list or #EMPTY_LINES
-   local extra = next_i and cd_h or 0
-
-   local wanted_h = window_height(nrows, extra)
+   -- the window is always the same size: header, NUM_SHOWN event rows and the
+   -- countdown row, whether it shows events or one of the messages
+   local wanted_h = window_height(NUM_SHOWN, cd_h)
    if wanted_h ~= height then
       height = wanted_h
       WindowResize(win, width, height, Theme.SECONDARY_BODY)
@@ -438,10 +482,7 @@ function display()
    y = y + row_h
 
    if not list or expired then
-      for _, s in ipairs(expired and EXPIRED_LINES or EMPTY_LINES) do
-         WindowText(win, "font", s, x0, y, 0, 0, Theme.BODY_TEXT)
-         y = y + row_h
-      end
+      draw_message(expired and MSG_EXPIRED or MSG_EMPTY, y)
    else
       local dcol = ColourNameToRGB(DAY_COLOUR)
       local tcol = ColourNameToRGB(TIME_COLOUR)
@@ -506,7 +547,7 @@ function init()
    WindowFont(win, "small", font_name, math.max(6, (tonumber(font_size) or 10) - 2), false, true, false, false, 0)   -- countdown
 
    get_metrics()
-   height = window_height(NUM_SHOWN)
+   height = window_height(NUM_SHOWN, cd_h)
    WindowResize(win, width, height, Theme.SECONDARY_BODY)
    movewindow.add_drag_handler(win, 0, 0, 0, 0)
    WindowShow(win)
