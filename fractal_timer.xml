@@ -83,7 +83,8 @@ DATE_COLOUR   = "silver"   -- the 12/31 part: normal (not bright) white
 HEADER_TEXT = "Next Fractal events:"
 EMPTY_LINES = { "Go 3sd and type", "touch runes to", "load data" }
 EXPIRED_LINES = { "All events passed.", "touch runes to", "reload data" }
-COUNTDOWN_COLOUR = "silver"   -- colour of the 'in 4h 12m' countdown
+COUNTDOWN_COLOUR = "deepskyblue"  -- colour of the 'in 4h 12m' countdown
+COUNTDOWN_SOON   = "tomato"       -- countdown colour in the last hour
 NEXT_MARKER_COLOUR = "orange" -- colour of the > marker on the next event
 
 -- Framed note printed in the main window
@@ -443,6 +444,7 @@ function display()
       local wcol = GetNormalColour(8)   -- normal white from your own colour settings
       local mcol = ColourNameToRGB(NEXT_MARKER_COLOUR)
       local ccol = ColourNameToRGB(COUNTDOWN_COLOUR)
+      local scol = ColourNameToRGB(COUNTDOWN_SOON)
       local space_w = WindowTextWidth(win, "font", "  ")
 
       for i, t in ipairs(list) do
@@ -467,7 +469,8 @@ function display()
          if i == next_i then
             local cd = fmt_countdown(t - now)
             local cw = WindowTextWidth(win, "small", cd)
-            WindowText(win, "small", cd, math.floor((width - cw) / 2), y - 3, 0, 0, ccol)
+            local cc = ((t - now) <= 3600) and scol or ccol   -- red-ish in the last hour
+            WindowText(win, "small", cd, math.floor((width - cw) / 2), y - 3, 0, 0, cc)
             y = y + cd_h
          end
       end
