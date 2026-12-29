@@ -365,7 +365,7 @@ function FractalCommand(name, line, wildcards)
       Note("fractal reset :  Forget which reminders were echoed, so they can echo again.")
       Note("fractal clear :  Forget the loaded data.")
       Note("fractal help  :  Show this help.")
-      Note("Right-click the window for font and ordering options.")
+      Note("Right-click the window for font, Echo Reminder, 24-Hour Mode, clear data and ordering options.")
       Note("")
    end
 end
@@ -583,8 +583,35 @@ function OnPluginSaveState()
    end
 end
 
+-- A coloured tip telling people about the right-click menu.
+-- By default it is shown the first time the plugin loads; set HINT_EVERY_LOAD = true
+-- to show it every time MUSHclient starts.
+HINT_EVERY_LOAD = false
+
+function ShowMenuHint()
+   if aard_req_novisuals_mode then return end
+   if not HINT_EVERY_LOAD and GetVariable("menu_hint_shown") == "1" then return end
+
+   Note("")
+   ColourNote("orange", "", "[Fractal Timer] ",
+              "gold", "", "Tip: ",
+              "lime", "", "right-click the Fractal window",
+              "silver", "", " for font, Echo Reminder ON/OFF, 24-Hour Mode, clear data and more.")
+   ColourNote("orange", "", "[Fractal Timer] ",
+              "silver", "", "Go 3sd and type ",
+              "deepskyblue", "", "touch runes",
+              "silver", "", " to load the event times.  Type ",
+              "deepskyblue", "", "fractal help",
+              "silver", "", " for commands.")
+   Note("")
+
+   SetVariable("menu_hint_shown", "1")
+   SaveState()
+end
+
 function OnPluginInstall()
    OnPluginEnable()
+   ShowMenuHint()
 end
 
 function OnPluginEnable()
