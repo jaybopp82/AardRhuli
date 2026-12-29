@@ -6,7 +6,7 @@
    author="Rhuli"
    id="851abd634af2ccb051647d17"
    language="Lua"
-   purpose="Shows the next three Fractal events in a movable miniwindow, loaded from 'touch runes'"
+   purpose="Shows the next five Fractal events in a movable miniwindow, loaded from 'touch runes'"
    date_written="2026-12-20"
    requires="4.31"
    version="1.0"
@@ -62,7 +62,7 @@ win = GetPluginID()
 default_x, default_y = 0, 300
 
 INTERVAL  = 3422 * 60   -- seconds between Fractal events
-NUM_SHOWN = 3           -- how many upcoming events to show
+NUM_SHOWN = 5           -- how many upcoming events to show
 
 -- Reminder stages: each is echoed once per event, when the event gets this close.
 -- (secs = seconds before the event; the last stage, secs = 0, is "happening now")
@@ -78,6 +78,7 @@ NOW_WINDOW = 10 * 60    -- still announce "NOW" up to this many seconds after th
 HEADER_COLOUR = "orange"
 DAY_COLOUR    = "gold"
 TIME_COLOUR   = "lime"
+DATE_COLOUR   = "silver"   -- the 12/31 part: normal (not bright) white
 
 HEADER_TEXT = "Next Fractal events:"
 EMPTY_LINES = { "Go 3sd and type", "touch runes to", "load data" }
@@ -101,15 +102,24 @@ width = 0
 -- 24-Hour Mode (right-click menu), saved between sessions. Off unless switched on.
 clock24 = (GetVariable("clock_24h") == "1")
 
--- Returns day name and clock text, e.g. "Monday", "5:43pm" (or "17:43" in 24-Hour Mode)
-local function fmt_parts(t)
+-- Returns weekday, date and clock text separately, e.g. "Monday", "12/31", "5:43pm"
+-- (or "17:43" in 24-Hour Mode). The date is month/day with no leading zeros.
+local function fmt_split(t)
+   local weekday = os.date("%A", t)
+   local date = tonumber(os.date("%m", t)) .. "/" .. tonumber(os.date("%d", t))
    if clock24 then
-      return os.date("%A", t), os.date("%H:%M", t)
+      return weekday, date, os.date("%H:%M", t)
    end
    local hour = tonumber(os.date("%I", t))   -- 12-hour clock, no leading zero
    local mins = os.date("%M", t)
    local ampm = os.date("%p", t):lower()
-   return os.date("%A", t), hour .. ":" .. mins .. ampm
+   return weekday, date, hour .. ":" .. mins .. ampm
+end
+
+-- Same thing with the weekday and date joined: "Monday 12/31", "5:43pm"
+local function fmt_parts(t)
+   local weekday, date, clock = fmt_split(t)
+   return weekday .. " " .. date, clock
 end
 
 -- "in 2d 3h 12m" / "in 4h 12m" / "in 42m"
@@ -177,14 +187,14 @@ end
 -- Echoes the reminder to the MUD (Aardwolf colour codes) so it appears in the
 -- main output window like any other game text.
 function echo_reminder(t, stage, left)
-   local day, clock = fmt_parts(t)
+   local weekday, date, clock = fmt_split(t)
    if stage == #ALERT_STAGES then
-      SendNoEcho("echo @R>>>>> @YFRACTAL EVENT HAPPENING NOW@R! @W(@Y" .. day ..
-                 " @G" .. clock .. "@W) @R<<<<<@w")
+      SendNoEcho("echo @R>>>>> @YFRACTAL EVENT HAPPENING NOW@R! @W(@Y" .. weekday ..
+                 " @w" .. date .. " @G" .. clock .. "@W) @R<<<<<@w")
    else
       local c = ALERT_STAGES[stage].colour
       SendNoEcho("echo " .. c .. "--> @WFRACTAL EVENT " .. ALERT_STAGES[stage].label ..
-                 c .. "! @Y" .. day .. " @G" .. clock .. " @W(@C" ..
+                 c .. "! @Y" .. weekday .. " @w" .. date .. " @G" .. clock .. " @W(@C" ..
                  fmt_countdown(math.max(0, left)) .. "@W) " .. c .. "<--@w")
    end
 end
@@ -237,17 +247,25 @@ end
 --      |   Tuesday 12:18am    |
 --      +----------------------+
 local function print_framed(list)
-   -- each row is { plain text, colour, [second text, second colour] }
-   local rows = { { HEADER_TEXT, HEADER_COLOUR } }
+   -- each row is a list of { text, colour } pieces
+   local rows = { { { HEADER_TEXT, HEADER_COLOUR } } }
    for _, t in ipairs(list) do
-      local day, clock = fmt_parts(t)
-      rows[#rows + 1] = { "  " .. day .. " ", DAY_COLOUR, clock, TIME_COLOUR }
+      local weekday, date, clock = fmt_split(t)
+      rows[#rows + 1] = {
+         { "  " .. weekday .. " ", DAY_COLOUR },
+         { date .. " ", DATE_COLOUR },
+         { clock, TIME_COLOUR },
+      }
+   end
+
+   local function row_len(r)
+      local n = 0
+      for _, piece in ipairs(r) do n = n + #piece[1] end
+      return n
    end
 
    local inner = 0
-   for _, r in ipairs(rows) do
-      inner = math.max(inner, #r[1] + #(r[3] or ""))
-   end
+   for _, r in ipairs(rows) do inner = math.max(inner, row_len(r)) end
 
    local indent = string.rep(" ", NOTE_INDENT)
    local edge = indent .. "+" .. string.rep("-", inner + 2) .. "+"
@@ -255,17 +273,14 @@ local function print_framed(list)
    Note("")
    ColourNote(FRAME_COLOUR, "", edge)
    for _, r in ipairs(rows) do
-      local pad = string.rep(" ", inner - #r[1] - #(r[3] or ""))
-      if r[3] then
-         ColourNote(FRAME_COLOUR, "", indent .. "| ",
-                    r[2], "", r[1],
-                    r[4], "", r[3] .. pad,
-                    FRAME_COLOUR, "", " |")
-      else
-         ColourNote(FRAME_COLOUR, "", indent .. "| ",
-                    r[2], "", r[1] .. pad,
-                    FRAME_COLOUR, "", " |")
+      local args = { FRAME_COLOUR, "", indent .. "| " }
+      for _, piece in ipairs(r) do
+         args[#args + 1] = piece[2]; args[#args + 1] = ""; args[#args + 1] = piece[1]
       end
+      -- pad the row out to the frame's right edge
+      args[#args + 1] = FRAME_COLOUR; args[#args + 1] = ""
+      args[#args + 1] = string.rep(" ", inner - row_len(r)) .. " |"
+      ColourNote(unpack(args))
    end
    ColourNote(FRAME_COLOUR, "", edge)
 end
@@ -371,8 +386,8 @@ function get_metrics()
    for _, s in ipairs(EXPIRED_LINES) do
       w = math.max(w, WindowTextWidth(win, "font", s))
    end
-   -- widest possible event line, e.g. "> Wednesday 10:59am"
-   w = math.max(w, WindowTextWidth(win, "font", "> Wednesday 10:59am"))
+   -- widest possible event line, e.g. "> Wednesday 12/31 10:59am"
+   w = math.max(w, WindowTextWidth(win, "font", "> Wednesday 12/31 10:59am"))
 
    width = w + (2 * pad) + 8
    return width
@@ -425,21 +440,27 @@ function display()
    else
       local dcol = ColourNameToRGB(DAY_COLOUR)
       local tcol = ColourNameToRGB(TIME_COLOUR)
+      local wcol = GetNormalColour(8)   -- normal white from your own colour settings
       local mcol = ColourNameToRGB(NEXT_MARKER_COLOUR)
       local ccol = ColourNameToRGB(COUNTDOWN_COLOUR)
       local space_w = WindowTextWidth(win, "font", "  ")
 
       for i, t in ipairs(list) do
-         local day, clock = fmt_parts(t)
+         local weekday, date, clock = fmt_split(t)
          local past = (t < now)
          local f = past and "strike" or "font"   -- strike through past events
-         local lead = day .. " "
+         local lead1 = weekday .. " "
+         local lead2 = date .. " "
+         local x1 = x0 + space_w
+         local x2 = x1 + WindowTextWidth(win, "font", lead1)
+         local x3 = x2 + WindowTextWidth(win, "font", lead2)
 
          if i == next_i then
             WindowText(win, "bold", ">", x0, y, 0, 0, mcol)   -- marks the next event
          end
-         WindowText(win, f, lead, x0 + space_w, y, 0, 0, dcol)
-         WindowText(win, f, clock, x0 + space_w + WindowTextWidth(win, "font", lead), y, 0, 0, tcol)
+         WindowText(win, f, lead1, x1, y, 0, 0, dcol)
+         WindowText(win, f, lead2, x2, y, 0, 0, wcol)
+         WindowText(win, f, clock, x3, y, 0, 0, tcol)
          y = y + row_h
 
          -- countdown directly below the next event, centred in the window
