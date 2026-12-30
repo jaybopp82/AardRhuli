@@ -34,7 +34,7 @@
 <aliases>
 
   <alias
-     match="^fractal (clear|help|show|status|test|reset)$"
+     match="^fractal (clear|help|show|status|test|reset|window)$"
      regexp="y"
      enabled="y"
      ignore_case="y"
@@ -118,6 +118,7 @@ width = 0
 
 -- 24-Hour Times (right-click menu), saved between sessions. Off unless switched on.
 clock24 = (GetVariable("clock_24h") == "1")
+win_hidden = (GetVariable("window_hidden") == "1")   -- toggled by "fractal window"
 
 -- Date order (right-click menu), saved between sessions. MM/DD unless switched to DD/MM.
 date_dmy = (GetVariable("date_format") == "DMY")
@@ -365,6 +366,16 @@ function FractalCommand(name, line, wildcards)
                math.abs(left), left >= 0 and "away" or "ago", done))
          end
       end
+   elseif what == "window" then
+      win_hidden = not win_hidden
+      WindowShow(win, not win_hidden)
+      SaveState()
+      if win_hidden then
+         Note("[Fractal Timer] Window hidden. Type 'fractal window' to show it again.")
+      else
+         display()
+         Note("[Fractal Timer] Window shown.")
+      end
    elseif what == "show" then
       local list = upcoming()
       if not list then
@@ -379,6 +390,7 @@ function FractalCommand(name, line, wildcards)
       Note("Go 3sd and type 'touch runes'. The next " .. NUM_SHOWN .. " Fractal events are shown")
       Note("in a miniwindow and the data is remembered between sessions.")
       Note("")
+      Note("fractal window:  Hide or show the miniwindow.")
       Note("fractal show  :  Print the next events in the main window.")
       Note("fractal status:  Show echo reminder on/off and which events were already alerted.")
       Note("fractal test  :  Echo a sample reminder to the MUD.")
@@ -550,7 +562,7 @@ function init()
    height = window_height(NUM_SHOWN, cd_h)
    WindowResize(win, width, height, Theme.SECONDARY_BODY)
    movewindow.add_drag_handler(win, 0, 0, 0, 0)
-   WindowShow(win)
+   WindowShow(win, not win_hidden)
 
    -- keep it above the other miniwindows
    CallPlugin("462b665ecb569efbf261422f", "boostMe", win)
@@ -625,6 +637,7 @@ function OnPluginSaveState()
    SetVariable("base_time", base_time and tostring(base_time) or "")
    SetVariable("alert_enabled", alert_on and "1" or "0")
    SetVariable("clock_24h", clock24 and "1" or "0")
+   SetVariable("window_hidden", win_hidden and "1" or "0")
    SetVariable("date_format", date_dmy and "DMY" or "MDY")
 
    -- keep only recent alerted events (older than a week are irrelevant)
