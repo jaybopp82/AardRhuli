@@ -123,10 +123,20 @@ win_hidden = (GetVariable("window_hidden") == "1")   -- toggled by "fractal wind
 -- Date order (right-click menu), saved between sessions. MM/DD unless switched to DD/MM.
 date_dmy = (GetVariable("date_format") == "DMY")
 
--- Returns weekday, date and clock text separately, e.g. "Monday", "12/31", "5:43pm"
+-- Returns weekday (or Today / Tomorrow), date and clock text separately, e.g. "Monday", "12/31", "5:43pm"
 -- (or "17:43" with 24-Hour Times on). The date is month/day with no leading zeros.
 local function fmt_split(t)
    local weekday = os.date("%A", t)
+   -- today / tomorrow instead of the weekday name
+   local now = os.time()
+   local key = os.date("%Y%m%d", t)
+   if key == os.date("%Y%m%d", now) then
+      weekday = "Today"
+   else
+      local n = os.date("*t", now)
+      n.day = n.day + 1
+      if key == os.date("%Y%m%d", os.time(n)) then weekday = "Tomorrow" end
+   end
    local month, day = tonumber(os.date("%m", t)), tonumber(os.date("%d", t))
    local date = date_dmy and (day .. "/" .. month) or (month .. "/" .. day)
    if clock24 then
