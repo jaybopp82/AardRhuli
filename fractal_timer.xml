@@ -129,16 +129,18 @@ local function fmt_split(t)
    local weekday = os.date("%A", t)
    -- today / tomorrow instead of the weekday name
    local now = os.time()
+   local hide_date = false
    local key = os.date("%Y%m%d", t)
    if key == os.date("%Y%m%d", now) then
-      weekday = "Today"
+      weekday = "Today"; hide_date = true
    else
       local n = os.date("*t", now)
       n.day = n.day + 1
-      if key == os.date("%Y%m%d", os.time(n)) then weekday = "Tomorrow" end
+      if key == os.date("%Y%m%d", os.time(n)) then weekday = "Tomorrow"; hide_date = true end
    end
    local month, day = tonumber(os.date("%m", t)), tonumber(os.date("%d", t))
    local date = date_dmy and (day .. "/" .. month) or (month .. "/" .. day)
+   if hide_date then date = "" end   -- no date needed for Today / Tomorrow
    if clock24 then
       return weekday, date, os.date("%H:%M", t)
    end
@@ -151,7 +153,7 @@ end
 -- Same thing with the weekday and date joined: "Monday 12/31", "5:43pm"
 local function fmt_parts(t)
    local weekday, date, clock = fmt_split(t)
-   return weekday .. " " .. date, clock
+   return (date ~= "" and (weekday .. " " .. date) or weekday), clock
 end
 
 -- "in 2d 3h 12m" / "in 4h 12m" / "in 42m"
@@ -222,11 +224,11 @@ function echo_reminder(t, stage, left)
    local weekday, date, clock = fmt_split(t)
    if stage == #ALERT_STAGES then
       SendNoEcho("echo @R>>>>> @YFRACTAL EVENT HAPPENING NOW@R! @W(@Y" .. weekday ..
-                 " @w" .. date .. " @G" .. clock .. "@W) @R<<<<<@w")
+                 (date ~= "" and (" @w" .. date) or "") .. " @G" .. clock .. "@W) @R<<<<<@w")
    else
       local c = ALERT_STAGES[stage].colour
       SendNoEcho("echo " .. c .. "--> @WFRACTAL EVENT " .. ALERT_STAGES[stage].label ..
-                 c .. "! @Y" .. weekday .. " @w" .. date .. " @G" .. clock .. " @W(@C" ..
+                 c .. "! @Y" .. weekday .. (date ~= "" and (" @w" .. date) or "") .. " @G" .. clock .. " @W(@C" ..
                  fmt_countdown(math.max(0, left)) .. "@W) " .. c .. "<--@w")
    end
 end
@@ -285,7 +287,7 @@ local function print_framed(list)
       local weekday, date, clock = fmt_split(t)
       rows[#rows + 1] = {
          { "  " .. weekday .. " ", DAY_COLOUR },
-         { date .. " ", DATE_COLOUR },
+         { date ~= "" and (date .. " ") or "", DATE_COLOUR },
          { clock, TIME_COLOUR },
       }
    end
@@ -521,7 +523,7 @@ function display()
          local past = (t < now)
          local f = past and "strike" or "font"   -- strike through past events
          local lead1 = weekday .. " "
-         local lead2 = date .. " "
+         local lead2 = (date ~= "") and (date .. " ") or ""
          local x1 = x0 + space_w
          local x2 = x1 + WindowTextWidth(win, "font", lead1)
          local x3 = x2 + WindowTextWidth(win, "font", lead2)
@@ -530,7 +532,7 @@ function display()
             WindowText(win, "bold", ">", x0, y, 0, 0, mcol)   -- marks the next event
          end
          WindowText(win, f, lead1, x1, y, 0, 0, dcol)
-         WindowText(win, f, lead2, x2, y, 0, 0, wcol)
+         if lead2 ~= "" then WindowText(win, f, lead2, x2, y, 0, 0, wcol) end
          WindowText(win, f, clock, x3, y, 0, 0, tcol)
          y = y + row_h
 
