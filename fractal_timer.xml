@@ -123,15 +123,17 @@ win_hidden = (GetVariable("window_hidden") == "1")   -- toggled by "fractal wind
 -- Date order (right-click menu), saved between sessions. MM/DD unless switched to DD/MM.
 date_dmy = (GetVariable("date_format") == "DMY")
 
--- Returns weekday (or Today / Tomorrow), date and clock text separately, e.g. "Monday", "12/31", "5:43pm"
+-- Returns weekday (or Today / Tomorrow, unless real_day is true), date and clock text separately, e.g. "Monday", "12/31", "5:43pm"
 -- (or "17:43" with 24-Hour Times on). The date is month/day with no leading zeros.
-local function fmt_split(t)
+local function fmt_split(t, real_day)
    local weekday = os.date("%A", t)
    -- today / tomorrow instead of the weekday name
    local now = os.time()
    local hide_date = false
    local key = os.date("%Y%m%d", t)
-   if key == os.date("%Y%m%d", now) then
+   if real_day then
+      -- events in the past always show the day they really happened (no Today / Tomorrow)
+   elseif key == os.date("%Y%m%d", now) then
       weekday = "Today"; hide_date = true
    else
       local n = os.date("*t", now)
@@ -284,7 +286,7 @@ local function print_framed(list)
    -- each row is a list of { text, colour } pieces
    local rows = { { { HEADER_TEXT, HEADER_COLOUR } } }
    for _, t in ipairs(list) do
-      local weekday, date, clock = fmt_split(t)
+      local weekday, date, clock = fmt_split(t, t < os.time())
       rows[#rows + 1] = {
          { "  " .. weekday .. " ", DAY_COLOUR },
          { date ~= "" and (date .. " ") or "", DATE_COLOUR },
@@ -418,6 +420,36 @@ end
 -- window metrics / drawing
 -- ----------------------------------------------------------------------
 
+-- Hover text for one event row: full day, date and time, and exactly how long to go.
+local function tip_text(t, now)
+   local weekday, date, clock = fmt_split(t, true)
+   local when = weekday .. " " .. date .. " at " .. clock
+   local secs = t - now
+   if secs >= 0 then
+      return when .. "\n" .. fmt_countdown(secs) ..
+             string.format("   (%.1f hours)", secs / 3600)
+   end
+   local ago = fmt_countdown(-secs):gsub("^in ", "")
+   return when .. "\nhappened " .. ago .. " ago"
+end
+
+-- Adds a tooltip-only hotspot over an event row. The row still drags the window
+-- (the drag is handed to the movewindow library) and still opens the right-click menu.
+local function add_row_tip(id, left, top, right, bottom, text)
+   WindowDeleteHotspot(win, id)
+   local mw = "mw_" .. win .. "_movewindow_info"
+   local rc = WindowAddHotspot(win, id, left, top, right, bottom,
+                  "", "", mw .. ".mousedown", "", "MouseUp", text, 0, 0)
+   if rc == 0 then
+      WindowDragHandler(win, id, mw .. ".dragmove", mw .. ".dragrelease", 0)
+   else
+      -- couldn't hand the drag over: keep the tooltip and right-click menu only
+      WindowDeleteHotspot(win, id)
+      WindowAddHotspot(win, id, left, top, right, bottom,
+                  "", "", "", "", "MouseUp", text, 0, 0)
+   end
+end
+
 -- total pixel width of one message line (a list of { text, colour, font } pieces)
 function line_width(line)
    local w = 0
@@ -508,6 +540,7 @@ function display()
    y = y + row_h
 
    if not list or expired then
+      for i = 1, NUM_SHOWN do WindowDeleteHotspot(win, "fractal_tip" .. i) end
       draw_message(expired and MSG_EXPIRED or MSG_EMPTY, y)
    else
       local dcol = ColourNameToRGB(DAY_COLOUR)
@@ -519,8 +552,9 @@ function display()
       local space_w = WindowTextWidth(win, "font", "  ")
 
       for i, t in ipairs(list) do
-         local weekday, date, clock = fmt_split(t)
          local past = (t < now)
+         local weekday, date, clock = fmt_split(t, past)
+         local row_top = y
          local f = past and "strike" or "font"   -- strike through past events
          local lead1 = weekday .. " "
          local lead2 = (date ~= "") and (date .. " ") or ""
@@ -544,6 +578,8 @@ function display()
             WindowText(win, "small", cd, math.floor((width - cw) / 2), y - 3, 0, 0, cc)
             y = y + cd_h
          end
+
+         add_row_tip("fractal_tip" .. i, 0, row_top, width, y, tip_text(t, now))
       end
    end
 
