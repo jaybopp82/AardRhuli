@@ -489,7 +489,9 @@ function display()
    local y  = 2 + pad
    local hcol = ColourNameToRGB(HEADER_COLOUR)
 
-   WindowText(win, "bold", HEADER_TEXT, x0, y, 0, 0, hcol)
+   -- centred over the underline
+   local hx = math.floor(((x0 - 2) + (width - pad - 2) - WindowTextWidth(win, "bold", HEADER_TEXT)) / 2)
+   WindowText(win, "bold", HEADER_TEXT, hx, y, 0, 0, hcol)
    WindowLine(win, x0 - 2, y + row_h - 1, width - pad - 2, y + row_h - 1, hcol, 0, 1)
    y = y + row_h
 
