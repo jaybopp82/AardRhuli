@@ -34,7 +34,7 @@
 <aliases>
 
   <alias
-     match="^fractal (clear|help|show|status|test|reset|window)$"
+     match="^fractal (clear|help|show|status|test|reset|window|announce)$"
      regexp="y"
      enabled="y"
      ignore_case="y"
@@ -102,6 +102,9 @@ MSG_EXPIRED = {
 COUNTDOWN_COLOUR = "deepskyblue"  -- colour of the 'in 4h 12m' countdown
 COUNTDOWN_SOON   = "tomato"       -- countdown colour in the last hour
 NEXT_MARKER_COLOUR = "orange" -- colour of the > marker on the next event
+
+-- Channel used by "fractal announce" (ct = clan talk)
+ANNOUNCE_CHANNEL = "ct"
 
 -- Framed note printed in the main window
 NOTE_INDENT = 5               -- spaces to indent the frame
@@ -390,6 +393,26 @@ function FractalCommand(name, line, wildcards)
          display()
          Note("[Fractal Timer] Window shown.")
       end
+   elseif what == "announce" then
+      local list = upcoming()
+      if not list then
+         Note("[Fractal Timer] No data. Go 3sd and type touch runes to load data.")
+         return
+      end
+      local now = os.time()
+      local nxt
+      for _, t in ipairs(list) do
+         if t >= now then nxt = t break end
+      end
+      if not nxt then
+         Note("[Fractal Timer] All loaded events have passed. Type touch runes to reload.")
+         return
+      end
+      -- real weekday and date (not Today / Tomorrow), so it still makes sense to
+      -- clanmates reading it later
+      local weekday, date, clock = fmt_split(nxt, true)
+      SendNoEcho(ANNOUNCE_CHANNEL .. " @x214Next Fractal: @Y" .. weekday .. " @w" .. date ..
+                 " @G" .. clock .. " @W(@C" .. fmt_countdown(nxt - now) .. "@W)@w")
    elseif what == "show" then
       local list = upcoming()
       if not list then
@@ -405,6 +428,7 @@ function FractalCommand(name, line, wildcards)
       Note("in a miniwindow and the data is remembered between sessions.")
       Note("")
       Note("fractal window:  Hide or show the miniwindow.")
+      Note("fractal announce:  Send the next event to the " .. ANNOUNCE_CHANNEL .. " channel.")
       Note("fractal show  :  Print the next events in the main window.")
       Note("fractal status:  Show echo reminder on/off and which events were already alerted.")
       Note("fractal test  :  Echo a sample reminder to the MUD.")
