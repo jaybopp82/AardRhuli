@@ -16,9 +16,7 @@ Bug report and suggestions form: https://docs.google.com/forms/d/e/1FAIpQLScKGKA
 # fractal_timer
 When you type 'touch runes' in the fractal room, it shows (in your local time) when the next three events will occur. It also creates a mini-window where the information is stored, for future reference. Special thanks to Sletch and Anssett for the original time math logic. Includes strikethrough text when the event passes, and a popup reminder when the event is within 6 hours. This popup can be disabled in the right-click menu.
 
-<img width="161" height="110" alt="image" src="https://github.com/user-attachments/assets/288abc84-d585-4797-984d-c5f274ea3fe4" />
-
-
+<img width="160" height="110" alt="image" src="https://github.com/user-attachments/assets/4df506c9-ecf5-4ee8-ab68-b15bf1571b0a" />
 
 # merge_reporter
 A pointless plugin that reports chaos portals about to be merged to the say channel.
