@@ -16,7 +16,8 @@ Bug report and suggestions form: https://docs.google.com/forms/d/e/1FAIpQLScKGKA
 # fractal_timer
 When you type 'touch runes' in the fractal room, it shows (in your local time) when the next three events will occur. It also creates a mini-window where the information is stored, for future reference. Special thanks to Sletch and Anssett for the original time math logic. Includes strikethrough text when the event passes, and a popup reminder when the event is within 6 hours. This popup can be disabled in the right-click menu.
 
-<img width="152" height="89" alt="image" src="https://github.com/user-attachments/assets/03ee2931-7df7-4675-a531-5a046a37ae40" />
+<img width="161" height="110" alt="image" src="https://github.com/user-attachments/assets/288abc84-d585-4797-984d-c5f274ea3fe4" />
+
 
 
 # merge_reporter
