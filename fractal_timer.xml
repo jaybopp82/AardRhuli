@@ -197,7 +197,7 @@ local function fmt_split(t, real_day)
    end
    local month, day = tonumber(os.date("%m", t)), tonumber(os.date("%d", t))
    local date = date_dmy and (day .. "/" .. month) or (month .. "/" .. day)
-   if hide_date then date = "" end   -- no date needed for Today / Tomorrow
+   if hide_date then date = "at" end   -- "Today at 3:41pm" instead of a date
    if clock24 then
       return weekday, date, os.date("%H:%M", t)
    end
