@@ -1,5 +1,6 @@
-# AardRhuli
-Aardwolf plugins by Rhuli
+# Rhuli's Aardwolf Plugins
+Plugins for the game of Aardwolf made by Rhuli. From crafter enhancements, reporting, to fractal and more. Enjoy!
+https://www.aardwolf.com/
 
 Bug report and suggestions form: https://docs.google.com/forms/d/e/1FAIpQLScKGKAVXVYs2gHbos6fusw_efeLjjQzVEpuGsQ8gdPtXCnp3w/viewform?usp=dialog
 
