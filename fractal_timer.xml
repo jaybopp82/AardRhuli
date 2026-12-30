@@ -86,17 +86,17 @@ HEADER_TEXT = "Next Fractal events:"
 -- Each line is a list of { text, colour, font } pieces, drawn centred; an empty
 -- line {} is a gap. "normalwhite" is your own normal white from MUSHclient's colours.
 MSG_EMPTY = {
-   { { "No event data yet", "gold", "bold" } },
+   { { "No event data yet", "title", "bold" } },
    {},
-   { { "Go ", "normalwhite" }, { "3sd", "deepskyblue" }, { " and type", "normalwhite" } },
-   { { "touch runes", "lime", "bold" } },
+   { { "Go ", "normalwhite" }, { "3sd", "accent" }, { " and type", "normalwhite" } },
+   { { "touch runes", "cmd", "bold" } },
    { { "to load the times", "normalwhite" } },
 }
 MSG_EXPIRED = {
-   { { "All events have passed", "gold", "bold" } },
+   { { "All events have passed", "title", "bold" } },
    {},
    { { "Type", "normalwhite" } },
-   { { "touch runes", "lime", "bold" } },
+   { { "touch runes", "cmd", "bold" } },
    { { "to reload the times", "normalwhite" } },
 }
 COUNTDOWN_COLOUR = "deepskyblue"  -- colour of the 'in 4h 12m' countdown
@@ -109,6 +109,58 @@ ANNOUNCE_CHANNEL = "ct"
 -- Framed note printed in the main window
 NOTE_INDENT = 5               -- spaces to indent the frame
 FRAME_COLOUR = "orange"       -- colour of the frame characters
+
+-- ----------------------------------------------------------------------
+-- Colour schemes (right-click menu > Color Scheme). "Default" is the original look.
+-- Colours are HTML colour names or #RRGGBB. "normalwhite" = your own normal white.
+-- header/day/time/date/countdown/soon/marker/frame colour the window and the notes;
+-- title/cmd/accent colour the "no data" and "all passed" messages; bg is optional.
+-- To add a scheme, copy one of these, give it a new name, and add the name to SCHEME_ORDER.
+-- ----------------------------------------------------------------------
+SCHEMES = {
+   ["Default"] = { header="orange", day="gold", time="lime", date="normalwhite",
+                   countdown="deepskyblue", soon="tomato", marker="orange", frame="orange",
+                   title="gold", cmd="lime", accent="deepskyblue" },
+   ["Ice"] =     { header="deepskyblue", day="lightskyblue", time="aquamarine", date="lightsteelblue",
+                   countdown="white", soon="orangered", marker="cyan", frame="steelblue",
+                   title="lightskyblue", cmd="aquamarine", accent="white" },
+   ["Fire"] =    { header="orangered", day="gold", time="yellow", date="peachpuff",
+                   countdown="darkorange", soon="red", marker="yellow", frame="firebrick",
+                   title="orangered", cmd="yellow", accent="gold" },
+   ["Forest"] =  { header="limegreen", day="khaki", time="palegreen", date="tan",
+                   countdown="mediumturquoise", soon="tomato", marker="yellowgreen", frame="forestgreen",
+                   title="khaki", cmd="palegreen", accent="mediumturquoise" },
+   ["Royal"] =   { header="mediumorchid", day="plum", time="gold", date="lavender",
+                   countdown="cornflowerblue", soon="hotpink", marker="gold", frame="blueviolet",
+                   title="plum", cmd="gold", accent="cornflowerblue" },
+   ["Sunset"] =  { header="hotpink", day="lightsalmon", time="gold", date="mistyrose",
+                   countdown="orchid", soon="red", marker="gold", frame="deeppink",
+                   title="hotpink", cmd="gold", accent="orchid" },
+   ["High Contrast"] = { header="white", day="yellow", time="cyan", date="white",
+                   countdown="magenta", soon="red", marker="yellow", frame="white",
+                   title="yellow", cmd="cyan", accent="magenta" },
+   ["Matrix"] =  { header="lime", day="palegreen", time="lime", date="darkseagreen",
+                   countdown="springgreen", soon="red", marker="white", frame="green",
+                   title="lime", cmd="white", accent="springgreen", bg="#001400" },
+}
+SCHEME_ORDER = { "Default", "Ice", "Fire", "Forest", "Royal", "Sunset", "High Contrast", "Matrix" }
+
+-- Switches to the named scheme (falls back to Default if the name isn't known).
+function apply_scheme(name)
+   if not SCHEMES[name] then name = "Default" end
+   scheme_name = name
+   scheme = SCHEMES[name]
+   HEADER_COLOUR      = scheme.header
+   DAY_COLOUR         = scheme.day
+   TIME_COLOUR        = scheme.time
+   WINDOW_DATE_COLOUR = scheme.date                                 -- window
+   DATE_COLOUR        = (scheme.date == "normalwhite") and "silver" or scheme.date   -- notes
+   COUNTDOWN_COLOUR   = scheme.countdown
+   COUNTDOWN_SOON     = scheme.soon
+   NEXT_MARKER_COLOUR = scheme.marker
+   FRAME_COLOUR       = scheme.frame
+end
+apply_scheme(GetVariable("color_scheme") or "Default")
 
 -- base_time = epoch time of the first event, from the last 'touch runes' (nil = no data)
 base_time = tonumber(GetVariable("base_time"))
@@ -435,7 +487,7 @@ function FractalCommand(name, line, wildcards)
       Note("fractal reset :  Forget which reminders were echoed, so they can echo again.")
       Note("fractal clear :  Forget the loaded data.")
       Note("fractal help  :  Show this help.")
-      Note("Right-click the window for font, Event Reminder, 24-Hour Times, Date Format, clear data and ordering options.")
+      Note("Right-click the window for font, Event Reminder, 24-Hour Times, Date Format, Color Scheme, clear data and ordering options.")
       Note("")
    end
 end
@@ -485,7 +537,15 @@ end
 
 local function resolve_colour(name)
    if name == "normalwhite" then return GetNormalColour(8) end
+   name = scheme[name] or name        -- title / cmd / accent roles come from the scheme
+   if name == "normalwhite" then return GetNormalColour(8) end
    return ColourNameToRGB(name)
+end
+
+-- window background: the scheme's own, or the standard theme body colour
+local function bg_colour()
+   if scheme.bg then return ColourNameToRGB(scheme.bg) end
+   return Theme.PRIMARY_BODY
 end
 
 -- Draws a short message centred in the body of the window, below the header.
@@ -551,7 +611,7 @@ function display()
       WindowResize(win, width, height, Theme.SECONDARY_BODY)
    end
 
-   WindowRectOp(win, 2, 0, 0, 0, 0, Theme.PRIMARY_BODY)   -- blank
+   WindowRectOp(win, 2, 0, 0, 0, 0, bg_colour())   -- blank
 
    local x0 = 4 + pad
    local y  = 2 + pad
@@ -569,7 +629,7 @@ function display()
    else
       local dcol = ColourNameToRGB(DAY_COLOUR)
       local tcol = ColourNameToRGB(TIME_COLOUR)
-      local wcol = GetNormalColour(8)   -- normal white from your own colour settings
+      local wcol = resolve_colour(WINDOW_DATE_COLOUR)   -- date colour (normal white in Default)
       local mcol = ColourNameToRGB(NEXT_MARKER_COLOUR)
       local ccol = ColourNameToRGB(COUNTDOWN_COLOUR)
       local scol = ColourNameToRGB(COUNTDOWN_SOON)
@@ -650,13 +710,24 @@ function MouseUp(flags, hotspot_id, win)
    end
 end
 
+-- ">Color Scheme" submenu listing every scheme; the one in use is marked "(current)"
+function scheme_menu()
+   local m = ">Color Scheme"
+   for _, name in ipairs(SCHEME_ORDER) do
+      m = m .. "|" .. name .. (name == scheme_name and " (current)" or "")
+   end
+   return m .. "|<|"
+end
+
 function right_click_menu()
    -- The label and its value are separated by a tab: Windows menus line the text
    -- after a tab up in its own column, which keeps the ON/OFF values neatly aligned.
    local TAB = "\t"
    local HEADER = "Toggles, click to change"
    local menustring =
-      "Change Font|-|" ..
+      "Change Font|" ..
+      scheme_menu() ..
+      "-|" ..
       "^" .. HEADER .. "|" ..                      -- "^" = greyed out, not clickable
       "Event Reminder:" .. TAB .. (alert_on and "ON" or "OFF") .. "|" ..
       "24-Hour Times:"  .. TAB .. (clock24 and "ON" or "OFF") .. "|" ..
@@ -673,7 +744,11 @@ function right_click_menu()
       -- the heading does nothing, whatever the client returns for it
       if result:find("Toggles, click to change", 1, true) then return end
 
-      if result == "Change Font" then
+      local picked = result:gsub(" %(current%)$", "")
+      if SCHEMES[picked] then
+         apply_scheme(picked)
+         Note("[Fractal Timer] Color scheme: " .. picked .. ".")
+      elseif result == "Change Font" then
          local wanted_font = utils.fontpicker(font_name, font_size)
          if wanted_font then
             font_name = wanted_font.name
@@ -713,6 +788,7 @@ function OnPluginSaveState()
    SetVariable("clock_24h", clock24 and "1" or "0")
    SetVariable("window_hidden", win_hidden and "1" or "0")
    SetVariable("date_format", date_dmy and "DMY" or "MDY")
+   SetVariable("color_scheme", scheme_name or "Default")
 
    -- keep only recent alerted events (older than a week are irrelevant)
    local keep, parts, cutoff = {}, {}, os.time() - 7 * 86400
