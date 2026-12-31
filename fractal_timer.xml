@@ -460,9 +460,8 @@ function FractalCommand(name, line, wildcards)
          Note("[Fractal Timer] All loaded events have passed. Type touch runes to reload.")
          return
       end
-      -- real weekday and date (not Today / Tomorrow), so it still makes sense to
-      -- clanmates reading it later
-      local weekday, date, clock = fmt_split(nxt, true)
+      -- same Today / Tomorrow wording as the window
+      local weekday, date, clock = fmt_split(nxt)
       SendNoEcho(ANNOUNCE_CHANNEL .. " @x214Next Fractal: @Y" .. weekday .. " @w" .. date ..
                  " @G" .. clock .. " @W(@C" .. fmt_countdown(nxt - now) .. "@W)@w")
    elseif what == "show" then
